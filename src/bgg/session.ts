@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import prompts from "prompts";
+import { paced, sleep, isRetryableStatus, backoffDelayMs, MAX_BACKOFF_ATTEMPTS } from "./pacing.js";
 
 const SESSION_FILE = path.join(process.cwd(), ".bgg-session.json");
 const USER_AGENT = process.env.BGG_USER_AGENT ?? "bgg-graphql/0.1";
@@ -49,14 +50,39 @@ async function promptCredentials(): Promise<{ username: string; password: string
  * the first thing to re-check against the live site.
  */
 async function login(username: string, password: string): Promise<BggSession> {
-  const response = await fetch("https://boardgamegeek.com/login/api/v1", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "User-Agent": USER_AGENT,
-    },
-    body: JSON.stringify({ credentials: { username, password } }),
-  });
+  let response: Response;
+  let backoffAttempt = 0;
+
+  while (true) {
+    try {
+      response = await paced(() =>
+        fetch("https://boardgamegeek.com/login/api/v1", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
+          },
+          body: JSON.stringify({ credentials: { username, password } }),
+        })
+      );
+    } catch (err) {
+      if (backoffAttempt >= MAX_BACKOFF_ATTEMPTS) {
+        throw new Error(`BGG login failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      await sleep(backoffDelayMs(backoffAttempt++));
+      continue;
+    }
+
+    // Only back off on transient failures - a bad password retried later is
+    // still a bad password, and hammering login with wrong creds is exactly
+    // the kind of thing that gets an account rate-limited.
+    if (isRetryableStatus(response.status) && backoffAttempt < MAX_BACKOFF_ATTEMPTS) {
+      await sleep(backoffDelayMs(backoffAttempt++));
+      continue;
+    }
+
+    break;
+  }
 
   if (!response.ok) {
     const body = await response.text().catch(() => "");
@@ -104,9 +130,11 @@ let sessionWasFreshlyCreated = false;
 /** Cheap probe: does this cookie still authenticate against the XML API? */
 async function isSessionStillValid(session: BggSession): Promise<boolean> {
   try {
-    const response = await fetch("https://boardgamegeek.com/xmlapi2/thing?id=1", {
-      headers: { "User-Agent": USER_AGENT, Cookie: session.cookie },
-    });
+    const response = await paced(() =>
+      fetch("https://boardgamegeek.com/xmlapi2/thing?id=1", {
+        headers: { "User-Agent": USER_AGENT, Cookie: session.cookie },
+      })
+    );
     return response.status !== 401;
   } catch {
     return false;
@@ -183,13 +211,15 @@ export async function logout(): Promise<void> {
   if (!session) return;
 
   try {
-    await fetch("https://boardgamegeek.com/login/api/v1", {
-      method: "DELETE",
-      headers: {
-        "User-Agent": USER_AGENT,
-        Cookie: session.cookie,
-      },
-    });
+    await paced(() =>
+      fetch("https://boardgamegeek.com/login/api/v1", {
+        method: "DELETE",
+        headers: {
+          "User-Agent": USER_AGENT,
+          Cookie: session.cookie,
+        },
+      })
+    );
   } catch {
     // Local session is already cleared either way; remote logout is best-effort.
   }

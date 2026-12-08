@@ -1,5 +1,6 @@
 import { bggRequest } from "../bgg/client.js";
 import { mapCollection } from "../bgg/mappers/collection.js";
+import type { GraphQLContext } from "../context.js";
 
 const SUBTYPE_PARAM: Record<string, string> = {
   BOARDGAME: "boardgame",
@@ -23,7 +24,8 @@ export const collectionResolvers = {
   Query: {
     collection: async (
       _: unknown,
-      args: { username: string; filters?: CollectionFilters }
+      args: { username: string; filters?: CollectionFilters },
+      context: GraphQLContext
     ) => {
       const filters = args.filters ?? {};
       const raw = await bggRequest(
@@ -37,7 +39,7 @@ export const collectionResolvers = {
           subtype: filters.subtype ? SUBTYPE_PARAM[filters.subtype] : "boardgame",
           stats: 1,
         },
-        { ttlMs: 5 * 60 * 1000, pollFor202: true }
+        { ttlMs: 5 * 60 * 1000, pollFor202: true, mode: context.fetchMode }
       );
       return mapCollection(raw);
     },
