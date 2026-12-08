@@ -7,8 +7,22 @@ schema instead of raw XML.
 ## Requirements
 
 - Node.js 22+
-- A BoardGameGeek account (BGG now requires an authenticated session for `xmlapi2`, even
-  for public data)
+- A BoardGameGeek account with a registered application and Bearer token (BGG requires
+  this for every `xmlapi2` request, even for public data) — see **Application setup**
+  below.
+
+## Application setup
+
+BGG's XML API requires a registered application and a Bearer token; it no longer accepts
+anonymous or logged-in-browser-session requests.
+
+1. Go to [boardgamegeek.com/applications](https://boardgamegeek.com/applications) and
+   create an application. This may require BGG's approval before you can proceed.
+2. Once approved, generate a **Token** for that application from the same page.
+3. Put it in `.env` as `BGG_API_TOKEN` (see **Setup** below).
+
+The token is a static credential — there's no login/logout flow on our side, just this
+one value attached to every request.
 
 ## Setup
 
@@ -23,10 +37,8 @@ Edit `.env`:
 PORT=4000
 BGG_USER_AGENT=bgg-graphql/0.1 (contact: you@example.com)
 
-# Optional: set these to skip the interactive login prompt on startup.
-# Leave unset to be prompted instead. Never commit the real .env file.
-BGG_USERNAME=
-BGG_PASSWORD="your password"   # quote it if it contains #, $, spaces, etc.
+# Required: from the Application setup steps above. Never commit the real .env file.
+BGG_API_TOKEN=
 ```
 
 ## Running
@@ -37,8 +49,9 @@ npm run build   # tsc + copies src/schema into dist/
 npm start       # node dist/index.js
 ```
 
-On startup the server authenticates with BGG (see **Authentication** below), then listens
-on `http://localhost:4000/` with Apollo Sandbox for exploring the schema interactively.
+On startup the server checks `BGG_API_TOKEN` is set (failing fast with a clear error if
+not), then listens on `http://localhost:4000/` with Apollo Sandbox for exploring the
+schema interactively.
 
 ## GraphQL schema
 
@@ -55,30 +68,16 @@ Full type definitions are in [`src/schema/schema.graphql`](src/schema/schema.gra
 
 ## Authentication
 
-BGG's XML API now rejects anonymous requests with `401`, so the server logs in through
-BGG's web login endpoint and reuses the resulting session cookie (`src/bgg/session.ts`).
-
-- **Credentials** come from `BGG_USERNAME`/`BGG_PASSWORD` in `.env` if set, otherwise
-  you're prompted interactively (password input masked) on startup.
-- **Session caching**: the cookie is cached to a local, gitignored `.bgg-session.json` so
-  restarts don't require logging in again every time.
-- **Validity check, not blind trust**: on startup, a cached session is probed with one
-  cheap request before being reused. If it's still good, the server skips login entirely;
-  if it's stale or missing, it logs in once.
-- **Login once, logout once**: `logout()` only runs if *this* process actually performed
-  a fresh login. A session that was reused because it was still valid is left alone, so
-  the next run can reuse it too, instead of every start/stop cycle costing BGG a round
-  trip. Logout happens on `SIGINT`/`SIGTERM` (Ctrl+C).
-
-Both the login and logout endpoints/payloads are best-effort implementations (BGG doesn't
-document this flow for third-party use) — `src/bgg/session.ts` is the first place to
-check if authentication ever stops working.
+Every `xmlapi2` request carries `Authorization: Bearer ${BGG_API_TOKEN}`
+(`src/bgg/auth.ts`), attached in `src/bgg/client.ts` alongside the `User-Agent` header.
+That's the entire mechanism — a static token, no login/logout/session lifecycle to
+manage. A `401` means the token is missing, invalid, or revoked; it's surfaced
+immediately rather than retried, since retrying a bad static credential doesn't help.
 
 ## Rate limiting and request pacing
 
-Every outgoing call to BGG (login, logout, the session probe, and all XML API requests)
-goes through a shared politeness layer in [`src/bgg/pacing.ts`](src/bgg/pacing.ts), with
-**two interchangeable pacing paths**:
+Every outgoing call to the XML API goes through a shared politeness layer in
+[`src/bgg/pacing.ts`](src/bgg/pacing.ts), with **two interchangeable pacing paths**:
 
 - **Sequential (default)** — `paced()`. Fully serialized, one request at a time, with a
   randomized human-browsing-ish delay between each: a 1–3s base delay redrawn on every
@@ -90,8 +89,7 @@ goes through a shared politeness layer in [`src/bgg/pacing.ts`](src/bgg/pacing.t
 
 Both paths share the same exponential backoff (`backoffDelayMs()`): on `429`/`5xx`/network
 errors, retries wait `1s → 2s → 4s → 8s → 16s` (jittered, capped at 20s), up to 5 attempts.
-A `401` is treated as a session problem, not a pacing problem — it invalidates the cached
-session and fails immediately rather than retrying inline.
+A `401` is not retried at all — see **Authentication** above.
 
 **Every GraphQL query can choose either path**, per request, via a header:
 
@@ -115,7 +113,7 @@ src/
   resolvers/               # one file per Query field, merged in resolvers/index.ts
   bgg/
     client.ts              # bggRequest(): fetch, retry/backoff, 202-polling, XML parse, errors
-    session.ts              # login/logout/session-cache/validity-probe
+    auth.ts                 # reads BGG_API_TOKEN, builds the Authorization header
     pacing.ts                # paced() / pacedParallel() + shared backoff helpers
     mappers/                 # raw BGG XML JSON -> GraphQL-shaped objects, one per domain
 ```

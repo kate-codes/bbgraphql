@@ -14,12 +14,10 @@
     "dotenv": "^16.4.5",
     "fast-xml-parser": "^4.5.0",
     "graphql": "^16.9.0",
-    "graphql-tag": "^2.12.6",
-    "prompts": "^2.4.2"
+    "graphql-tag": "^2.12.6"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "@types/prompts": "^2.4.9",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0"
   }
