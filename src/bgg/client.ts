@@ -61,7 +61,6 @@ export async function bggRequest(
 async function fetchWithRetry(url: string, pollFor202: boolean): Promise<string> {
   const maxPolls = pollFor202 ? 6 : 1;
   let pollAttempt = 0;
-  let reauthed = false;
 
   while (true) {
     const session = await ensureSession();
@@ -69,11 +68,14 @@ async function fetchWithRetry(url: string, pollFor202: boolean): Promise<string>
       headers: { "User-Agent": USER_AGENT, Cookie: session.cookie },
     });
 
-    if (response.status === 401 && !reauthed) {
-      // Session expired or was rejected - invalidate and log in again, once.
-      reauthed = true;
+    if (response.status === 401) {
+      // Don't auto-retry with a fresh login here: if the cookie itself
+      // doesn't satisfy this endpoint, retrying would just hit BGG's login
+      // again on every request. Invalidate so the *next* request gets a
+      // fresh session, but surface this failure immediately.
       invalidateSession();
-      continue;
+      const body = await response.text().catch(() => "");
+      throw new BggError(`BGG request failed with status 401 (session rejected). Body: ${body}`);
     }
 
     if (response.status === 202) {
