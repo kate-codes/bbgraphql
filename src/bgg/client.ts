@@ -2,7 +2,7 @@ import { XMLParser } from "fast-xml-parser";
 import { GraphQLError } from "graphql";
 import { bggCache } from "../cache.js";
 import { paced, pacedParallel, sleep, isRetryableStatus, backoffDelayMs, MAX_BACKOFF_ATTEMPTS } from "./pacing.js";
-import { ensureSession, invalidateSession } from "./session.js";
+import { getAuthHeader } from "./auth.js";
 
 /** Which pacing path a call uses - see pacing.ts for what each one does. */
 export type FetchMode = "sequential" | "parallel";
@@ -62,13 +62,13 @@ async function fetchWithRetry(url: string, pollFor202: boolean, mode: FetchMode)
   let pollAttempt = 0;
   let backoffAttempt = 0;
 
-  while (true) {
-    const session = await ensureSession();
+  const authHeader = getAuthHeader();
 
+  while (true) {
     let response: Response;
     try {
       response = await dispatch(() =>
-        fetch(url, { headers: { "User-Agent": USER_AGENT, Cookie: session.cookie } })
+        fetch(url, { headers: { "User-Agent": USER_AGENT, Authorization: authHeader } })
       );
     } catch (err) {
       // Network-level failure (DNS, reset, timeout) - treat like a
@@ -81,13 +81,10 @@ async function fetchWithRetry(url: string, pollFor202: boolean, mode: FetchMode)
     }
 
     if (response.status === 401) {
-      // Don't auto-retry with a fresh login here: if the cookie itself
-      // doesn't satisfy this endpoint, retrying would just hit BGG's login
-      // again on every request. Invalidate so the *next* request gets a
-      // fresh session, but surface this failure immediately.
-      invalidateSession();
+      // A static token rejected outright isn't something retrying fixes -
+      // it means BGG_API_TOKEN is missing/invalid/revoked.
       const body = await response.text().catch(() => "");
-      throw new BggError(`BGG request failed with status 401 (session rejected). Body: ${body}`);
+      throw new BggError(`BGG request failed with status 401 (check BGG_API_TOKEN). Body: ${body}`);
     }
 
     if (response.status === 202) {
