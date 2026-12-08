@@ -1,0 +1,26 @@
+{
+  "name": "bgg-graphql",
+  "version": "0.1.0",
+  "description": "GraphQL API wrapping BoardGameGeek's public XML API",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc && node scripts/copy-assets.mjs",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@apollo/server": "^5.5.0",
+    "dotenv": "^16.4.5",
+    "fast-xml-parser": "^4.5.0",
+    "graphql": "^16.9.0",
+    "graphql-tag": "^2.12.6",
+    "prompts": "^2.4.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/prompts": "^2.4.9",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

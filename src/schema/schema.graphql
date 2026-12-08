@@ -1,0 +1,139 @@
+type Query {
+  "A single boardgame/expansion/accessory by BGG id."
+  thing(id: Int!): Thing
+
+  "Multiple things by id in one upstream request."
+  things(ids: [Int!]!): [Thing]!
+
+  "Search BGG by name."
+  search(query: String!, type: ThingType, exact: Boolean): [SearchResult!]!
+
+  "A BGG user's public profile."
+  user(name: String!): User
+
+  "A BGG user's collection, optionally filtered."
+  collection(username: String!, filters: CollectionFilters): [CollectionItem!]!
+
+  "A BGG user's logged plays, paginated (100 per page)."
+  plays(username: String!, page: Int): PlaysResult!
+}
+
+enum ThingType {
+  BOARDGAME
+  BOARDGAME_EXPANSION
+  BOARDGAME_ACCESSORY
+}
+
+type Thing {
+  id: Int!
+  type: ThingType!
+  name: String!
+  alternateNames: [String!]!
+  description: String
+  yearPublished: Int
+  minPlayers: Int
+  maxPlayers: Int
+  playingTime: Int
+  minPlayTime: Int
+  maxPlayTime: Int
+  minAge: Int
+  image: String
+  thumbnail: String
+  categories: [String!]!
+  mechanics: [String!]!
+  designers: [String!]!
+  artists: [String!]!
+  publishers: [String!]!
+  statistics: ThingStatistics
+  expansions: [ThingLink!]!
+  baseGames: [ThingLink!]!
+}
+
+type ThingLink {
+  id: Int!
+  name: String!
+}
+
+type ThingStatistics {
+  usersRated: Int
+  average: Float
+  bayesAverage: Float
+  stdDev: Float
+  numOwned: Int
+  "Overall boardgame subtype rank; null if unranked."
+  rank: Int
+  "Average complexity rating (BGG calls this 'weight'), 1-5."
+  weight: Float
+}
+
+type SearchResult {
+  id: Int!
+  type: ThingType!
+  name: String!
+  yearPublished: Int
+}
+
+type User {
+  id: Int!
+  name: String!
+  firstName: String
+  lastName: String
+  yearRegistered: Int
+  avatarImage: String
+}
+
+input CollectionFilters {
+  owned: Boolean
+  wishlist: Boolean
+  played: Boolean
+  rated: Boolean
+  subtype: ThingType
+}
+
+type CollectionItem {
+  thingId: Int!
+  name: String!
+  yearPublished: Int
+  image: String
+  thumbnail: String
+  status: CollectionStatus!
+  numPlays: Int
+  rating: Float
+  comment: String
+}
+
+type CollectionStatus {
+  own: Boolean!
+  wishlist: Boolean!
+  wantToPlay: Boolean!
+  wantToBuy: Boolean!
+  prevOwned: Boolean!
+  forTrade: Boolean!
+  preOrdered: Boolean!
+}
+
+type PlaysResult {
+  username: String!
+  total: Int!
+  page: Int!
+  plays: [Play!]!
+}
+
+type Play {
+  id: Int!
+  date: String!
+  quantity: Int!
+  length: Int
+  incomplete: Boolean!
+  location: String
+  thing: ThingLink!
+  players: [PlayPlayer!]!
+}
+
+type PlayPlayer {
+  name: String
+  username: String
+  score: String
+  isWinner: Boolean!
+  startPosition: String
+}
